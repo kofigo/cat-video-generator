@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+cat_videos/
+used_content.json
+*.wav
