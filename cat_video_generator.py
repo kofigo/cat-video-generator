@@ -12,6 +12,8 @@ import time
 import pyttsx3
 import threading
 import hashlib
+import subprocess
+import shutil
 
 class OpenSourceCatVideoGenerator:
     def __init__(self, config_file='config.json'):
@@ -161,21 +163,47 @@ class OpenSourceCatVideoGenerator:
         return script
     
     def generate_voiceover(self, script, output_path):
-        """Generate voiceover using pyttsx3 (offline TTS)."""
+        """Generate voiceover using pyttsx3 (offline TTS), with espeak fallback."""
         try:
             def save_audio():
                 self.tts_engine.save_to_file(script, str(output_path))
                 self.tts_engine.runAndWait()
-            
+
             # Run TTS in a separate thread to avoid blocking
             audio_thread = threading.Thread(target=save_audio)
             audio_thread.start()
             audio_thread.join(timeout=30)  # 30 second timeout
-            
-            return os.path.exists(output_path)
-            
+
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                return True
+
+            # Fallback: use espeak directly via subprocess
+            return self._generate_voiceover_espeak(script, output_path)
+
         except Exception as e:
             print(f"Error generating voiceover: {e}")
+            return self._generate_voiceover_espeak(script, output_path)
+
+    def _generate_voiceover_espeak(self, script, output_path):
+        """Fallback voiceover generation using espeak subprocess."""
+        if not shutil.which('espeak'):
+            print("espeak not found, skipping voiceover")
+            return False
+        try:
+            rate = str(self.config.get('tts_rate', 150))
+            volume = str(int(self.config.get('tts_volume', 0.8) * 200))
+            result = subprocess.run(
+                ['espeak', '-s', rate, '-a', volume, '--stdout', script],
+                capture_output=True, timeout=30
+            )
+            if result.returncode == 0 and len(result.stdout) > 0:
+                with open(str(output_path), 'wb') as f:
+                    f.write(result.stdout)
+                return True
+            print(f"espeak failed with return code {result.returncode}")
+            return False
+        except Exception as e:
+            print(f"espeak fallback error: {e}")
             return False
     
     def get_free_cat_images(self):
